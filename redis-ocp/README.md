@@ -202,7 +202,7 @@ Do this before going live, not on a system in use.
 
 Expect a different pod to be master, and the deleted pod to return as a replica. Then run
 `check` again.
-Applications see errors for about 10 seconds and must retry.
+Applications see errors for about 10-20 seconds and must retry.
 
 To imitate a hung master instead (it recovers by itself):
 
@@ -222,7 +222,7 @@ Boot 3, add to the container in its Deployment:
         valueFrom: {secretKeyRef: {name: redis-app-auth, key: password}}
 
 What the application must handle:
-- **Errors for about 10 seconds during a failover.** Retry, or carry on without the cache.
+- **Errors for about 10-20 seconds during a failover.** Retry, or carry on without the cache.
 - **Reconnecting quickly.** Lettuce (Spring's default client) backs off up to 30 seconds. Set a constant delay:
   `ClientResources.builder().reconnectDelay(Delay.constant(Duration.ofMillis(500)))`
 - **Denied commands.** User `app` cannot run commands Redis calls dangerous, such as `KEYS`, `FLUSHALL` and `CONFIG`.
@@ -337,7 +337,7 @@ Data Foundation names, a random user ID with the `restricted` pod security level
 | Rehearsed | Result |
 |---|---|
 | Deploy, connection check, uninstall | Works |
-| Master pod deleted | New master; about 11 s without writes; 4-5 of 41 acknowledged writes lost |
+| Master pod deleted | New master; 11-17 s without writes; 4-5 of about 40 acknowledged writes lost |
 | Master hangs | New master; 8-9 s without writes; none of 99 acknowledged writes lost |
 | Node drained | 6 s without writes; heals after uncordon |
 | Rolling restart | 7 s without writes |
