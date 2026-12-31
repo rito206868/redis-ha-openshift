@@ -18,6 +18,20 @@ in containers. On Windows also PowerShell 7.
 Then open http://localhost:18080. For a real cluster see [OpenShift](#openshift) or [Vanilla Kubernetes](#vanilla-kubernetes).
 To use only Redis, without the app, tests or Ansible, take the `redis-ocp/` folder and follow its README.
 
+## How it works
+
+![Architecture: the app connects to one Service, HAProxy sends all traffic to the Redis master, which copies to two replicas](docs/architecture.png)
+
+- The app only knows one address. HAProxy finds out every second which Redis is the master and sends all traffic there.
+- The master copies its data to two replicas. The three Redis pods run on three different nodes.
+- Three Sentinels watch the master. If two agree that it is down, they promote a replica:
+
+![Failover: Sentinels detect a failed master after 5 seconds, promote a replica, and HAProxy switches to it](docs/failover.png)
+
+The images are made from the Mermaid files next to them in `docs/`.
+
+## What is in here
+
 | Path | What |
 |---|---|
 | `redis-ocp/` | The Redis manifests. Design, operations and restore: [redis-ocp/README.md](redis-ocp/README.md) |

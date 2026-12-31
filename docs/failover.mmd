@@ -1,0 +1,20 @@
+%%{init: {"theme": "neutral"}}%%
+sequenceDiagram
+  participant A as App
+  participant P as HAProxy
+  participant M as redis-0 (master)
+  participant S as Sentinels (3)
+  participant R as redis-1 (replica)
+  A->>P: write
+  P->>M: write
+  M-->>R: replicate
+  Note over M: master hangs or its node is lost
+  S-xM: no answer for 5 s
+  Note over S: 2 of 3 agree that it is down
+  S->>R: become master
+  P->>R: "are you master?" yes
+  Note over A,P: writes fail for about 8-18 s<br/>callers must retry
+  A->>P: write
+  P->>R: write
+  Note over M: comes back
+  S->>M: become a replica of redis-1

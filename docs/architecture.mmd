@@ -1,0 +1,30 @@
+%%{init: {"theme": "neutral", "flowchart": {"wrappingWidth": 260, "nodeSpacing": 35, "rankSpacing": 45}}}%%
+flowchart LR
+  user(["Browser or<br/>API client"])
+  subgraph appns["Namespace redis-demo"]
+    app["Spring Boot app<br/>2 pods"]
+  end
+  subgraph redisns["Namespace redis-prod"]
+    direction LR
+    job["Backup job<br/>every 6 hours"]
+    svc["Service redis:6379<br/>one fixed address"]
+    proxy["HAProxy, 2 pods<br/>finds the master<br/>every second"]
+    vol[("Backup volume<br/>newest 28")]
+    subgraph sts["StatefulSet redis"]
+      m[("redis-0 MASTER<br/>+ Sentinel")]
+      r1[("redis-1 replica<br/>+ Sentinel")]
+      r2[("redis-2 replica<br/>+ Sentinel")]
+    end
+  end
+  user --> app
+  app --> svc
+  svc --> proxy
+  proxy ==>|"reads + writes"| m
+  m -.->|"copies"| r1
+  m -.->|"copies"| r2
+  job --> svc
+  job --> vol
+  classDef master fill:#b3261e,color:#fff,stroke:#7d1a15
+  classDef replica fill:#fde8e8,color:#1f2933,stroke:#b3261e
+  class m master
+  class r1,r2 replica
