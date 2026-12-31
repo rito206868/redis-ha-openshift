@@ -51,7 +51,24 @@ function Get-Kind {
     Move-Item $download $Kind
 }
 function Test-Cluster { (& $Kind get clusters 2>$null) -contains $Cluster }
-function Assert-Cluster { if (-not (Test-Cluster)) { throw 'No cluster. Run: .\local.ps1 up' } }
+function Assert-Cluster { if (-not (Test-Cluster)) { throw 'No cluster. Run: .\local.ps1 up' }; Start-Nodes }
+function Start-Nodes {
+    # The nodes stay stopped after a reboot
+    $nodes = @(podman ps -aq --filter "label=io.x-k8s.kind.cluster=$Cluster" --filter status=exited)
+    if (-not $nodes) { return }
+    Step 'Starting the stopped cluster nodes'
+    Run { podman start @nodes | Out-Null }
+    # "Ready" is remembered from before the stop, so wait for the pods as well
+    $kubectl = 'exec', "$Cluster-control-plane", 'kubectl', '--kubeconfig', '/etc/kubernetes/admin.conf'
+    foreach ($i in 1..60) {
+        Start-Sleep 5
+        podman @kubectl wait --for=condition=Ready nodes --all --timeout=5s *> $null
+        if ($LASTEXITCODE) { continue }
+        podman @kubectl -n kube-system rollout status daemonset/kindnet --timeout=5s *> $null
+        if (-not $LASTEXITCODE) { return }
+    }
+    throw 'The cluster did not come back. Run: .\local.ps1 down, then up'
+}
 function Build-Images {
     Step 'Building the images (unit tests run here)'
     Run { podman build -q -t $Toolbox "$PSScriptRoot/toolbox" }
@@ -84,7 +101,8 @@ Get-Kind
 switch ($Command) {
     'up' {
         Build-Images
-        if (-not (Test-Cluster)) {
+        if (Test-Cluster) { Start-Nodes }
+        else {
             Step 'Creating the cluster'
             Run { & $Kind create cluster --config "$PSScriptRoot/local/kind-config.yaml" --image $NodeImage --wait 120s }
         }

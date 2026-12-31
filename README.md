@@ -77,6 +77,10 @@ To use kubectl yourself:
     $env:KUBECONFIG = "$PWD\.local\kubeconfig"      # Linux, macOS: export KUBECONFIG=$PWD/.local/kubeconfig
     kubectl --context kind-redis-lab get pods -A
 
+After a reboot run `up` again: it starts the stopped cluster and keeps the data.
+
+If Podman does not answer after a reboot: `podman machine stop; podman machine start`
+
 If image pulls time out while a VPN is connected:
 `podman machine stop; podman machine set --user-mode-networking=true; podman machine start`
 

@@ -40,7 +40,20 @@ get_kind() {
   chmod +x "$KIND.download"; mv "$KIND.download" "$KIND"
 }
 has_cluster()  { "$KIND" get clusters 2>/dev/null | grep -qx "$CLUSTER"; }
-need_cluster() { has_cluster || die "No cluster. Run: ./local.sh up"; }
+need_cluster() { has_cluster || die "No cluster. Run: ./local.sh up"; start_nodes; }
+start_nodes() {   # the nodes stay stopped after a reboot
+  local nodes; nodes=$(podman ps -aq --filter "label=io.x-k8s.kind.cluster=$CLUSTER" --filter status=exited)
+  [[ -z $nodes ]] && return
+  step "Starting the stopped cluster nodes"
+  podman start $nodes >/dev/null
+  # "Ready" is remembered from before the stop, so wait for the pods as well
+  local i; for i in $(seq 60); do
+    sleep 5
+    podman exec "$CLUSTER-control-plane" kubectl --kubeconfig /etc/kubernetes/admin.conf wait --for=condition=Ready nodes --all --timeout=5s >/dev/null 2>&1 &&
+    podman exec "$CLUSTER-control-plane" kubectl --kubeconfig /etc/kubernetes/admin.conf -n kube-system rollout status daemonset/kindnet --timeout=5s >/dev/null 2>&1 && return
+  done
+  die "The cluster did not come back. Run: ./local.sh down, then up"
+}
 build_images() {
   step "Building the images (unit tests run here)"
   podman build -q -t "$TOOLBOX" toolbox
@@ -69,7 +82,7 @@ get_kind
 case $command in
   up)
     build_images
-    if ! has_cluster; then
+    if has_cluster; then start_nodes; else
       step "Creating the cluster"
       "$KIND" create cluster --config local/kind-config.yaml --image "$NODE_IMAGE" --wait 120s
     fi
