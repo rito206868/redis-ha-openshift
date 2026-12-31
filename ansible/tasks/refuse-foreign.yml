@@ -1,0 +1,7 @@
+- ansible.builtin.include_tasks: owned-namespace.yml
+
+- name: "Stop if {{ ns }} belongs to someone else"
+  ansible.builtin.assert:
+    that: ns_state != 'foreign'
+    fail_msg: "Namespace {{ ns }} already exists and lacks the label {{ package_label }}={{ package_name }}. Add the label yourself if this package may manage AND DELETE it."
+    quiet: true

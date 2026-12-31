@@ -1,0 +1,7 @@
+.local/
+build/
+reports/
+app/target/
+*.zip
+*.private.md
+kubeconfig*

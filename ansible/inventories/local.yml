@@ -1,0 +1,31 @@
+# The kind cluster created by local.ps1
+all:
+  hosts:
+    localhost:
+      ansible_connection: local
+      env_name: local
+      platform: kubernetes            # kubernetes | openshift
+      kube_cli: kubectl
+      kube_context: kind-redis-lab
+
+      redis_image: quay.io/sclorg/redis-7-c9s:latest      # same build as rhel9/redis-7, no Red Hat login needed
+      haproxy_image: docker.io/library/haproxy:2.8-alpine
+      exporter_image: quay.io/oliver006/redis_exporter:v1.62.0
+      app_image: localhost/redis-demo-app:1.0.0
+      tests_image: localhost/redis-demo-tests:1.0.0
+
+      data_storage_class: standard
+      data_size: 1Gi
+      backup_storage_class: standard
+      backup_access_mode: ReadWriteOnce                   # kind has no RWX storage
+      backup_size: 1Gi
+
+      redis_memory: 512Mi
+      redis_maxmemory: 256mb
+      redis_cpu: 50m
+      monitoring_enabled: false                           # needs the Prometheus Operator CRDs
+      app_node_port: 30080
+
+      # Vanilla Kubernetes does not assign a UID, so set one. This imitates OpenShift:
+      # a random high UID, group 0, and an fsGroup for the volumes.
+      pod_uid: 1000660000

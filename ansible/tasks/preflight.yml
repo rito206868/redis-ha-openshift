@@ -1,0 +1,26 @@
+# Make sure we talk to the intended cluster before changing anything.
+- name: Require an explicit kube context
+  ansible.builtin.assert:
+    that: kube_context | length > 0
+    fail_msg: 'Pass -e kube_context=<context>. The current context is deliberately never used.'
+
+- name: Look up the API server of the chosen context
+  ansible.builtin.command:
+    argv: "{{ kube + ['config', 'view', '--minify', '-o', 'jsonpath={.clusters[0].cluster.server}'] }}"
+  register: server
+  changed_when: false
+
+- name: Read the cluster's API groups
+  ansible.builtin.command:
+    argv: "{{ kube + ['api-versions'] }}"
+  register: apis
+  changed_when: false
+
+- name: Check that the inventory matches the cluster type
+  ansible.builtin.assert:
+    that: (platform == 'openshift') == ('route.openshift.io/v1' in apis.stdout_lines)
+    fail_msg: "Inventory says platform={{ platform }}, but {{ server.stdout }} is a different kind of cluster."
+
+- name: Target cluster
+  ansible.builtin.debug:
+    msg: "{{ platform }} at {{ server.stdout }} (context {{ kube_context }})"

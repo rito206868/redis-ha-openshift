@@ -1,0 +1,13 @@
+# Sets ns_state to absent | ours | foreign for {{ ns }}
+- name: "Check who owns namespace {{ ns }}"
+  ansible.builtin.command:
+    argv: "{{ kube + ['get', 'namespace', ns, '--ignore-not-found', '-o', 'json'] }}"
+  register: ns_json
+  changed_when: false
+
+- name: Record the owner
+  ansible.builtin.set_fact:
+    ns_state: >-
+      {{ 'absent' if ns_json.stdout | length == 0 else
+         'ours' if (ns_json.stdout | from_json).metadata.labels[package_label] | default('') == package_name else
+         'foreign' }}

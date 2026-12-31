@@ -1,0 +1,26 @@
+# End-to-end test, including failover. Do not run against a Redis that is in real use.
+- name: Test
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - ansible.builtin.import_tasks: tasks/preflight.yml
+
+    - name: Run the end-to-end test (about 5 minutes; the log appears when it ends)
+      ansible.builtin.command:
+        argv: [bash, "{{ project_dir }}/tests/e2e.sh"]
+      environment:
+        KUBE: "{{ kube_cli }}"
+        KUBE_CONTEXT: "{{ kube_context }}"
+        REDIS_NS: "{{ redis_namespace }}"
+        APP_NS: "{{ app_namespace }}"
+        TESTS_IMAGE: "{{ tests_image }}"
+        POD_UID: "{{ pod_uid }}"
+        REPORT_DIR: "{{ project_dir }}/reports/{{ env_name }}"
+      register: e2e
+      changed_when: true
+      failed_when: false
+
+    - name: Result
+      ansible.builtin.debug:
+        msg: "{{ (e2e.stdout + '\n' + e2e.stderr).splitlines() }}"
+      failed_when: e2e.rc != 0

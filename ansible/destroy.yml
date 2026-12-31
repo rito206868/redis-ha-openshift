@@ -1,0 +1,22 @@
+# Deletes both namespaces, INCLUDING all Redis data and backups.
+- name: Destroy
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Require confirmation
+      ansible.builtin.assert:
+        that: confirm_destroy | default('') == 'yes'
+        fail_msg: "This deletes {{ redis_namespace }} and {{ app_namespace }} with all data and backups. Add -e confirm_destroy=yes."
+
+    - ansible.builtin.import_tasks: tasks/preflight.yml
+
+    - name: Refuse to delete namespaces this package did not create
+      ansible.builtin.include_tasks: tasks/refuse-foreign.yml
+      loop: ["{{ app_namespace }}", "{{ redis_namespace }}"]
+      loop_control: {loop_var: ns}
+
+    - name: Delete the namespaces
+      ansible.builtin.command:
+        argv: "{{ kube + ['delete', 'namespace', app_namespace, redis_namespace, '--ignore-not-found', '--timeout=300s'] }}"
+      register: out
+      changed_when: "'deleted' in out.stdout"

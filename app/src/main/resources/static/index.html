@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>Redis demo</title>
+<style>
+  body{font:15px/1.5 system-ui,sans-serif;max-width:1000px;margin:2rem auto;padding:0 1rem;color:#1f2933}
+  form{display:flex;gap:.5rem;margin:1rem 0} input{padding:.5rem;border:1px solid #9aa5b1;border-radius:4px}
+  #text{flex:1} button{padding:.5rem 1rem;border:0;border-radius:4px;background:#b3261e;color:#fff;cursor:pointer}
+  table{width:100%;border-collapse:collapse;margin-bottom:2rem} td,th{text-align:left;padding:.35rem;border-bottom:1px solid #e4e7eb;overflow-wrap:anywhere}
+  #status{padding:.5rem .75rem;background:#f0f4f8;border-radius:4px} #status.down{background:#fde8e8}
+</style>
+</head>
+<body>
+<h1>Redis demo</h1>
+<div id="status" role="status">Connecting…</div>
+<form id="form">
+  <input id="sender" aria-label="Sender" value="browser" required maxlength="100">
+  <input id="text" aria-label="Message" placeholder="Message" required maxlength="10000">
+  <button>Publish</button>
+</form>
+<h2>Live (Pub/Sub)</h2>
+<table><thead><tr><th>Time</th><th>Sender</th><th>Text</th></tr></thead><tbody id="live"></tbody></table>
+<h2>Consumed (stream)</h2>
+<table><thead><tr><th>Consumed at</th><th>Sender</th><th>Text</th><th>By pod</th></tr></thead><tbody id="consumed"></tbody></table>
+<script>
+const $ = id => document.getElementById(id);
+const row = cells => { const tr = document.createElement('tr'); for (const c of cells) tr.insertCell().textContent = c; return tr; };
+const status = (text, down) => { $('status').textContent = text; $('status').className = down ? 'down' : ''; };
+async function call(url, options) {
+  const r = await fetch(url, options), body = await r.json();
+  if (!r.ok) throw new Error(body.detail || r.statusText);
+  return body;
+}
+async function refresh() {
+  try {
+    const i = await call('api/redis');
+    status(`Connected to ${i.role} (Redis ${i.redisVersion}, ${i.connectedReplicas} replicas, run ${i.runId.slice(0, 8)})`);
+    const list = await call('api/messages/consumed?limit=20');
+    $('consumed').replaceChildren(...list.map(c => row([c.consumedAt, c.message.sender, c.message.text, c.consumedBy])));
+  } catch (e) { status(e.message, true); }
+}
+new EventSource('api/messages/live').addEventListener('message', e => {
+  const m = JSON.parse(e.data);
+  $('live').prepend(row([m.publishedAt, m.sender, m.text]));
+  while ($('live').rows.length > 20) $('live').deleteRow(-1);
+});
+$('form').addEventListener('submit', async e => {
+  e.preventDefault();
+  try {
+    await call('api/messages', {method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({sender: $('sender').value, text: $('text').value})});
+    $('text').value = '';
+  } catch (err) { status(err.message, true); }
+});
+refresh(); setInterval(refresh, 2000);
+</script>
+</body>
+</html>

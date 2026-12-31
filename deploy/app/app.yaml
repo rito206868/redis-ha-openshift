@@ -1,0 +1,62 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: redis-demo-app
+spec:
+  replicas: 2
+  selector:
+    matchLabels: {app: redis-demo-app}
+  template:
+    metadata:
+      labels: {app: redis-demo-app}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:            # no fixed UID: works with restricted-v2 SCC
+        runAsNonRoot: true
+        seccompProfile: {type: RuntimeDefault}
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector: {matchLabels: {app: redis-demo-app}}
+      containers:
+        - name: app
+          image: redis-demo-app
+          ports: [{name: http, containerPort: 8080}]
+          envFrom:
+            - configMapRef: {name: redis-client}
+          env:
+            - name: SPRING_DATA_REDIS_PASSWORD
+              valueFrom: {secretKeyRef: {name: redis-app-auth, key: password}}
+          resources:
+            requests: {cpu: 100m, memory: 384Mi}
+            limits: {memory: 512Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          startupProbe:
+            httpGet: {path: /actuator/health/liveness, port: http}
+            periodSeconds: 3
+            failureThreshold: 60
+          livenessProbe:
+            httpGet: {path: /actuator/health/liveness, port: http}
+            timeoutSeconds: 3
+          readinessProbe:
+            httpGet: {path: /actuator/health/readiness, port: http}
+            periodSeconds: 5
+            timeoutSeconds: 3
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: redis-demo-app
+spec:
+  selector: {app: redis-demo-app}
+  ports:
+    - {name: http, port: 8080, targetPort: http}

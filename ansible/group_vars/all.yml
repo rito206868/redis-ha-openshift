@@ -1,0 +1,7 @@
+redis_namespace: redis-prod          # fixed: the manifests in redis-ocp/ name it directly
+app_namespace: redis-demo
+package_label: app.kubernetes.io/part-of
+package_name: redis-ha-package
+project_dir: "{{ playbook_dir | dirname }}"
+build_dir: "{{ project_dir }}/build/{{ env_name }}"
+kube: ["{{ kube_cli }}", "--context", "{{ kube_context }}"]

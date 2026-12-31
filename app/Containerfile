@@ -1,0 +1,24 @@
+# podman build --target app   -> the application
+# podman build --target tests -> the JUnit integration tests, run as a Job in the cluster
+FROM registry.access.redhat.com/ubi9/openjdk-21:latest AS build
+USER 0
+WORKDIR /src
+COPY pom.xml .
+RUN mvn -q -B dependency:go-offline
+COPY src src
+# "package" runs the unit tests; a failing test fails the image build
+RUN mvn -B package dependency:copy-dependencies -DincludeScope=test -DoutputDirectory=target/lib
+
+FROM registry.access.redhat.com/ubi9/openjdk-21-runtime:latest AS tests
+WORKDIR /tests
+COPY --from=build /src/target/lib lib
+COPY --from=build /src/target/classes classes
+COPY --from=build /src/target/test-classes test-classes
+USER 185
+ENTRYPOINT ["java","-XX:MaxRAMPercentage=60","-cp","test-classes:classes:lib/*","org.junit.platform.console.ConsoleLauncher","execute","--scan-classpath=test-classes","--include-classname=.*IT","--fail-if-no-tests","--disable-banner","--details=tree","--disable-ansi-colors"]
+
+FROM registry.access.redhat.com/ubi9/openjdk-21-runtime:latest AS app
+COPY --from=build /src/target/app.jar /deployments/app.jar
+USER 185
+EXPOSE 8080
+ENTRYPOINT ["java","-XX:MaxRAMPercentage=60","-jar","/deployments/app.jar"]

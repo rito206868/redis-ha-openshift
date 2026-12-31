@@ -1,0 +1,10 @@
+{% macro entry(name, image) %}
+  - name: {{ name }}
+{% if '@' in image %}
+    newName: {{ image.split('@')[0] }}
+    digest: {{ image.split('@')[1] }}
+{% else %}
+    newName: {{ image.rsplit(':', 1)[0] }}
+    newTag: {{ image.rsplit(':', 1)[1] | to_json }}
+{% endif %}
+{% endmacro %}

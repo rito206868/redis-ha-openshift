@@ -1,0 +1,15 @@
+{% for name in [redis_namespace, app_namespace] %}
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{ name }}
+  labels:
+    {{ package_label }}: {{ package_name }}
+{% if platform == 'openshift' %}
+    openshift.io/cluster-monitoring: "false"
+{% else %}
+    # Same rules as OpenShift's restricted-v2 SCC
+    pod-security.kubernetes.io/enforce: restricted
+{% endif %}
+{% endfor %}

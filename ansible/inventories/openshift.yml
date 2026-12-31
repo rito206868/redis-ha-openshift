@@ -1,0 +1,33 @@
+# EDIT the values marked CHANGE. This is the only file to edit for OpenShift.
+all:
+  hosts:
+    localhost:
+      ansible_connection: local
+      env_name: openshift
+      platform: openshift
+      kube_cli: oc
+      # Always name the cluster explicitly; the current context is never used:
+      #   ansible-playbook ... -e kube_context="$(oc config current-context)"
+      kube_context: ""
+
+      # CHANGE: your registry. "repo:tag" or "repo@sha256:..." (digests recommended)
+      redis_image: mirror.example.local:8443/rhel9/redis-7:latest
+      haproxy_image: mirror.example.local:8443/library/haproxy:2.8-alpine
+      exporter_image: mirror.example.local:8443/oliver006/redis_exporter:v1.62.0
+      app_image: mirror.example.local:8443/redis-demo/redis-demo-app:1.0.0
+      tests_image: mirror.example.local:8443/redis-demo/redis-demo-tests:1.0.0
+
+      # CHANGE: storage classes ("oc get sc")
+      data_storage_class: ocs-storagecluster-ceph-rbd     # block, RWO
+      data_size: 20Gi
+      backup_storage_class: ocs-storagecluster-cephfs     # file, RWX
+      backup_access_mode: ReadWriteMany
+      backup_size: 100Gi
+
+      redis_memory: 4Gi
+      redis_maxmemory: 2gb
+      redis_cpu: 500m
+      monitoring_enabled: true                            # false if user workload monitoring is off
+      app_node_port: 0                                    # 0 = none; OpenShift uses a Route
+
+      pod_uid: 0                                          # 0 = let the SCC choose. Do not set on OpenShift.

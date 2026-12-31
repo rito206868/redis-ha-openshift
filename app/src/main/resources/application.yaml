@@ -1,0 +1,27 @@
+# Connection comes from SPRING_DATA_REDIS_HOST / PORT / USERNAME / PASSWORD
+spring:
+  application:
+    name: redis-demo-app
+  data:
+    redis:
+      connect-timeout: 2s
+      timeout: 5s            # must stay above demo.poll-block
+demo:
+  stream: demo:messages
+  group: demo-app
+  consumed-key: demo:consumed
+  live-channel: demo:live
+  max-entries: 10000
+  poll-block: 2s
+  claim-idle: 15s            # take over messages another pod read but never acknowledged
+  consumer-name: ${HOSTNAME:local}
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+  endpoint:
+    health:
+      show-details: always
+      probes:
+        enabled: true        # readiness/liveness do not depend on Redis: a failover must not restart the app

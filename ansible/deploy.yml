@@ -1,0 +1,111 @@
+# Deploys Redis and the demo app. Safe to run again.
+- name: Deploy
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - ansible.builtin.import_tasks: tasks/preflight.yml
+
+    - name: Refuse to take over namespaces this package did not create
+      ansible.builtin.include_tasks: tasks/refuse-foreign.yml
+      loop: ["{{ redis_namespace }}", "{{ app_namespace }}"]
+      loop_control: {loop_var: ns}
+
+    - name: Create the output folders
+      ansible.builtin.file: {path: "{{ build_dir }}/{{ item }}", state: directory, mode: "0755"}
+      loop: [redis, app]
+
+    - name: Render the manifests from the inventory
+      ansible.builtin.template: {src: "{{ item.src }}", dest: "{{ build_dir }}/{{ item.dest }}", mode: "0644"}
+      loop:
+        - {src: namespaces.yaml.j2, dest: namespaces.yaml}
+        - {src: redis-kustomization.yaml.j2, dest: redis/kustomization.yaml}
+        - {src: app-kustomization.yaml.j2, dest: app/kustomization.yaml}
+      loop_control: {label: "{{ item.dest }}"}
+
+    - name: Create the namespaces
+      ansible.builtin.command:
+        argv: "{{ kube + ['apply', '-f', build_dir + '/namespaces.yaml'] }}"
+      register: out
+      changed_when: "'created' in out.stdout or 'configured' in out.stdout"
+
+    - name: Look for existing Redis passwords
+      ansible.builtin.command:
+        argv: "{{ kube + ['-n', redis_namespace, 'get', 'secret', 'redis-auth', '--ignore-not-found', '-o', 'json'] }}"
+      register: auth
+      changed_when: false
+      no_log: true
+
+    - name: Generate the Redis passwords on first install
+      when: auth.stdout | length == 0
+      ansible.builtin.command:
+        argv: "{{ kube + ['create', '-f', '-'] }}"
+        stdin: |
+          apiVersion: v1
+          kind: Secret
+          metadata: {name: redis-auth, namespace: {{ redis_namespace }}}
+          stringData:
+            admin-password: {{ lookup('ansible.builtin.password', '/dev/null', chars=['hexdigits'], length=64) | to_json }}
+            app-password: {{ lookup('ansible.builtin.password', '/dev/null', chars=['hexdigits'], length=64) | to_json }}
+      changed_when: true
+      no_log: true
+
+    - name: Read the application password
+      ansible.builtin.command:
+        argv: "{{ kube + ['-n', redis_namespace, 'get', 'secret', 'redis-auth', '-o', 'jsonpath={.data.app-password}'] }}"
+      register: app_password
+      changed_when: false
+      no_log: true
+
+    - name: Give the application its password
+      ansible.builtin.command:
+        argv: "{{ kube + ['apply', '-f', '-'] }}"
+        stdin: |
+          apiVersion: v1
+          kind: Secret
+          metadata: {name: redis-app-auth, namespace: {{ app_namespace }}}
+          data: {password: {{ app_password.stdout }}}
+      register: out
+      changed_when: "'unchanged' not in out.stdout"
+      no_log: true
+
+    - name: Apply Redis
+      ansible.builtin.command:
+        argv: "{{ kube + ['apply', '-k', build_dir + '/redis'] }}"
+      register: out
+      changed_when: "'created' in out.stdout or 'configured' in out.stdout"
+
+    - name: Restart the proxy if its configuration changed
+      when: "'configmap/redis-proxy configured' in out.stdout"
+      ansible.builtin.command:
+        argv: "{{ kube + ['-n', redis_namespace, 'rollout', 'restart', 'deployment/redis-proxy'] }}"
+      changed_when: true
+
+    - name: Wait for Redis
+      ansible.builtin.command:
+        argv: "{{ kube + ['-n', redis_namespace, 'rollout', 'status', item, '--timeout=600s'] }}"
+      loop: [statefulset/redis, deployment/redis-proxy]
+      changed_when: false
+
+    - name: Apply the demo app
+      ansible.builtin.command:
+        argv: "{{ kube + ['apply', '-k', build_dir + '/app'] }}"
+      register: out
+      changed_when: "'created' in out.stdout or 'configured' in out.stdout"
+
+    - name: Wait for the demo app
+      ansible.builtin.command:
+        argv: "{{ kube + ['-n', app_namespace, 'rollout', 'status', 'deployment/redis-demo-app', '--timeout=300s'] }}"
+      changed_when: false
+
+    - name: Find the Route
+      when: platform == 'openshift'
+      ansible.builtin.command:
+        argv: "{{ kube + ['-n', app_namespace, 'get', 'route', 'redis-demo-app', '-o', 'jsonpath={.spec.host}'] }}"
+      register: route
+      changed_when: false
+
+    - name: Done
+      ansible.builtin.debug:
+        msg: >-
+          Demo app: {{ 'https://' + route.stdout if platform == 'openshift' else
+          'http://localhost:18080 (kind) or kubectl port-forward' }}
