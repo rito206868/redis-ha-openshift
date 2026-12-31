@@ -1,0 +1,50 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata: {name: redis-backup, namespace: redis-prod}
+spec:
+  schedule: "17 */6 * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      activeDeadlineSeconds: 1800
+      template:
+        metadata:
+          labels: {app: redis-backup}
+        spec:
+          restartPolicy: Never
+          serviceAccountName: redis
+          automountServiceAccountToken: false
+          securityContext:
+            runAsNonRoot: true
+            seccompProfile: {type: RuntimeDefault}
+          containers:
+            - name: backup
+              image: registry.redhat.io/rhel9/redis-7
+              command: [bash, -c]
+              args:
+                - |
+                  set -euo pipefail
+                  F="/backup/redis-$(date +%Y%m%d-%H%M%S).rdb"
+                  redis-cli -h redis.redis-prod.svc -p 6379 --rdb "$F.tmp"
+                  mv "$F.tmp" "$F"
+                  # keep the newest 28 (7 days)
+                  ls -1t /backup/*.rdb | tail -n +29 | while read -r old; do rm -f "$old"; done
+                  echo "Backups, newest first:"; ls -1t /backup/*.rdb
+              env:
+                - name: REDISCLI_AUTH
+                  valueFrom: {secretKeyRef: {name: redis-auth, key: admin-password}}
+              resources:
+                requests: {cpu: 100m, memory: 128Mi}
+                limits: {memory: 512Mi}
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities: {drop: [ALL]}
+              volumeMounts:
+                - {name: backup, mountPath: /backup}
+          volumes:
+            - name: backup
+              persistentVolumeClaim: {claimName: redis-shared-backup}

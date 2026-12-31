@@ -1,0 +1,23 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - 00-namespace.yaml
+  - 01-config.yaml
+  - 02-services.yaml
+  - 03-backup-pvc.yaml
+  - 04-statefulset.yaml
+  - 05-proxy.yaml
+  - 06-resilience.yaml
+  - 07-backup-cronjob.yaml
+  - 08-monitoring.yaml
+# CHANGE mirror.example.local:8443 to your mirror registry
+images:
+  - name: registry.redhat.io/rhel9/redis-7
+    newName: mirror.example.local:8443/rhel9/redis-7
+    newTag: latest
+  - name: docker.io/library/haproxy
+    newName: mirror.example.local:8443/library/haproxy
+    newTag: 2.8-alpine
+  - name: quay.io/oliver006/redis_exporter
+    newName: mirror.example.local:8443/oliver006/redis_exporter
+    newTag: v1.62.0

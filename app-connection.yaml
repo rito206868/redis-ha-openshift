@@ -1,0 +1,17 @@
+# Apply in the APPLICATION namespace (not part of kustomization)
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: redis-client
+  namespace: my-app            # CHANGE
+data:
+  # Spring Boot 3 environment variables
+  SPRING_DATA_REDIS_HOST: redis.redis-prod.svc
+  SPRING_DATA_REDIS_PORT: "6379"
+  SPRING_DATA_REDIS_USERNAME: app
+# Add to your application's Deployment:
+#   envFrom:
+#     - configMapRef: {name: redis-client}
+#   env:
+#     - name: SPRING_DATA_REDIS_PASSWORD
+#       valueFrom: {secretKeyRef: {name: redis-app-auth, key: password}}

@@ -1,0 +1,12 @@
+# Shared (RWX) volume: holds backups, never live data
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: redis-shared-backup
+  namespace: redis-prod
+spec:
+  accessModes: [ReadWriteMany]
+  storageClassName: ocs-storagecluster-cephfs   # CHANGE to your RWX class
+  resources:
+    requests:
+      storage: 100Gi

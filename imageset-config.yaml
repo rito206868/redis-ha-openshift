@@ -1,0 +1,8 @@
+# Run on a CONNECTED host with oc-mirror v2 (not applied to the cluster)
+apiVersion: mirror.openshift.io/v2alpha1
+kind: ImageSetConfiguration
+mirror:
+  additionalImages:
+    - name: registry.redhat.io/rhel9/redis-7:latest
+    - name: docker.io/library/haproxy:2.8-alpine
+    - name: quay.io/oliver006/redis_exporter:v1.62.0

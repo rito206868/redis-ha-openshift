@@ -1,0 +1,89 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: redis-proxy
+  namespace: redis-prod
+data:
+  haproxy.cfg: |
+    global
+      log stdout format raw local0
+      maxconn 4000
+    defaults
+      mode tcp
+      log global
+      timeout connect 3s
+      timeout client 30m
+      timeout server 30m
+      timeout check 3s
+    resolvers cluster
+      parse-resolv-conf
+      hold valid 5s
+    frontend health
+      mode http
+      bind :8080
+      monitor-uri /healthz
+    frontend redis
+      bind :6379
+      default_backend master
+    # Full names are required: HAProxy ignores the DNS search domains
+    backend master
+      option tcp-check
+      tcp-check send "AUTH ${REDIS_PASSWORD}\r\n"
+      tcp-check expect string +OK
+      tcp-check send "info replication\r\n"
+      tcp-check expect string role:master
+      default-server check inter 1s fall 2 rise 2 resolvers cluster init-addr none on-marked-down shutdown-sessions
+      server redis-0 redis-0.redis-headless.redis-prod.svc.cluster.local:6379
+      server redis-1 redis-1.redis-headless.redis-prod.svc.cluster.local:6379
+      server redis-2 redis-2.redis-headless.redis-prod.svc.cluster.local:6379
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: redis-proxy
+  namespace: redis-prod
+spec:
+  replicas: 2
+  strategy:
+    rollingUpdate: {maxUnavailable: 1, maxSurge: 0}
+  selector:
+    matchLabels: {app: redis-proxy}
+  template:
+    metadata:
+      labels: {app: redis-proxy}
+    spec:
+      serviceAccountName: redis
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: {type: RuntimeDefault}
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector: {matchLabels: {app: redis-proxy}}
+              topologyKey: kubernetes.io/hostname
+      containers:
+        - name: haproxy
+          image: docker.io/library/haproxy:2.8-alpine
+          command: [haproxy, -db, -f, /etc/haproxy/haproxy.cfg]
+          env:
+            - name: REDIS_PASSWORD
+              valueFrom: {secretKeyRef: {name: redis-auth, key: admin-password}}
+          ports: [{containerPort: 6379}, {containerPort: 8080}]
+          resources:
+            requests: {cpu: 100m, memory: 128Mi}
+            limits: {memory: 256Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          readinessProbe:
+            httpGet: {path: /healthz, port: 8080}
+          livenessProbe:
+            httpGet: {path: /healthz, port: 8080}
+            initialDelaySeconds: 10
+          volumeMounts:
+            - {name: cfg, mountPath: /etc/haproxy, readOnly: true}
+      volumes:
+        - name: cfg
+          configMap: {name: redis-proxy}

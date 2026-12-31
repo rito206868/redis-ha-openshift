@@ -1,0 +1,136 @@
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: redis
+  namespace: redis-prod
+spec:
+  serviceName: redis-headless
+  replicas: 3
+  podManagementPolicy: Parallel
+  minReadySeconds: 10
+  updateStrategy:
+    type: RollingUpdate
+  selector:
+    matchLabels: {app: redis}
+  template:
+    metadata:
+      labels: {app: redis}
+    spec:
+      serviceAccountName: redis
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 60
+      securityContext:            # no fixed UID: works with restricted-v2 SCC
+        runAsNonRoot: true
+        seccompProfile: {type: RuntimeDefault}
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector: {matchLabels: {app: redis}}
+              topologyKey: kubernetes.io/hostname
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector: {matchLabels: {app: redis}}
+      initContainers:
+        - name: config
+          image: registry.redhat.io/rhel9/redis-7
+          command: [bash, /scripts/init.sh]
+          env: &env
+            - name: POD_NAME
+              valueFrom: {fieldRef: {fieldPath: metadata.name}}
+            - name: POD_NAMESPACE
+              valueFrom: {fieldRef: {fieldPath: metadata.namespace}}
+            - name: REDIS_PASSWORD
+              valueFrom: {secretKeyRef: {name: redis-auth, key: admin-password}}
+            - name: APP_PASSWORD
+              valueFrom: {secretKeyRef: {name: redis-auth, key: app-password}}
+            - name: REDISCLI_AUTH
+              valueFrom: {secretKeyRef: {name: redis-auth, key: admin-password}}
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+            limits: {memory: 128Mi}
+          securityContext: &sc
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts: &mounts
+            - {name: data, mountPath: /data}
+            - {name: scripts, mountPath: /scripts, readOnly: true}
+            - {name: tmp, mountPath: /tmp}
+      containers:
+        - name: redis
+          image: registry.redhat.io/rhel9/redis-7
+          command: [redis-server, /data/redis.conf]
+          env: *env
+          ports: [{name: redis, containerPort: 6379}]
+          resources:
+            requests: {cpu: 500m, memory: 4Gi}
+            limits: {memory: 4Gi}
+          securityContext: *sc
+          startupProbe:
+            exec: {command: [bash, /scripts/live.sh, "6379"]}
+            periodSeconds: 5
+            failureThreshold: 60
+          livenessProbe:
+            exec: {command: [bash, /scripts/live.sh, "6379"]}
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 5
+          readinessProbe:
+            exec: {command: [bash, /scripts/ready.sh]}
+            periodSeconds: 5
+            timeoutSeconds: 5
+          lifecycle:
+            preStop:
+              exec: {command: [bash, /scripts/prestop.sh]}
+          volumeMounts: *mounts
+        - name: sentinel
+          image: registry.redhat.io/rhel9/redis-7
+          command: [redis-server, /data/sentinel.conf, --sentinel]
+          env: *env
+          ports: [{name: sentinel, containerPort: 26379}]
+          resources:
+            requests: {cpu: 100m, memory: 128Mi}
+            limits: {memory: 256Mi}
+          securityContext: *sc
+          livenessProbe:
+            exec: {command: [bash, /scripts/live.sh, "26379"]}
+            initialDelaySeconds: 20
+            periodSeconds: 10
+            timeoutSeconds: 5
+          readinessProbe:
+            exec: {command: [bash, /scripts/live.sh, "26379"]}
+            periodSeconds: 5
+            timeoutSeconds: 5
+          volumeMounts: *mounts
+        - name: exporter
+          image: quay.io/oliver006/redis_exporter:v1.62.0
+          env:
+            - name: POD_NAME
+              valueFrom: {fieldRef: {fieldPath: metadata.name}}
+            - name: POD_NAMESPACE
+              valueFrom: {fieldRef: {fieldPath: metadata.namespace}}
+            - name: REDIS_ADDR
+              value: redis://$(POD_NAME).redis-headless.$(POD_NAMESPACE).svc:6379
+            - name: REDIS_PASSWORD
+              valueFrom: {secretKeyRef: {name: redis-auth, key: admin-password}}
+          ports: [{name: metrics, containerPort: 9121}]
+          resources:
+            requests: {cpu: 20m, memory: 64Mi}
+            limits: {memory: 128Mi}
+          securityContext: *sc
+      volumes:
+        - name: scripts
+          configMap: {name: redis-scripts}
+        - name: tmp
+          emptyDir: {}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: [ReadWriteOnce]
+        storageClassName: ocs-storagecluster-ceph-rbd   # CHANGE to your block class
+        resources:
+          requests:
+            storage: 20Gi

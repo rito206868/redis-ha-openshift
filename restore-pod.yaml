@@ -1,0 +1,30 @@
+# Restore helper (not part of kustomization). See README.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: data-redis-0, namespace: redis-prod}
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: ocs-storagecluster-ceph-rbd   # same as the StatefulSet
+  resources: {requests: {storage: 20Gi}}
+---
+apiVersion: v1
+kind: Pod
+metadata: {name: redis-restore, namespace: redis-prod}
+spec:
+  restartPolicy: Never
+  serviceAccountName: redis
+  securityContext: {runAsNonRoot: true, seccompProfile: {type: RuntimeDefault}}
+  containers:
+    - name: copy
+      image: mirror.example.local:8443/rhel9/redis-7:latest   # CHANGE
+      command: [bash, -c, "cp /backup/redis-YYYYMMDD-HHMMSS.rdb /data/restore.rdb"]   # CHANGE file name
+      resources: {requests: {cpu: 100m, memory: 64Mi}, limits: {memory: 512Mi}}
+      securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
+      volumeMounts:
+        - {name: data, mountPath: /data}
+        - {name: backup, mountPath: /backup, readOnly: true}
+  volumes:
+    - name: data
+      persistentVolumeClaim: {claimName: data-redis-0}
+    - name: backup
+      persistentVolumeClaim: {claimName: redis-shared-backup}
