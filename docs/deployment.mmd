@@ -1,0 +1,37 @@
+%%{init: {"theme": "neutral", "flowchart": {"wrappingWidth": 330, "nodeSpacing": 40, "rankSpacing": 32}}}%%
+flowchart TB
+  subgraph pc["LOCAL PC: local.ps1 up  or  local.sh up"]
+    direction TB
+    p1["<b>1. Podman</b> builds 3 images<br/>app, JUnit tests, toolbox"]
+    p2["<b>2. kind</b> creates the cluster<br/>4 Podman containers act as its nodes"]
+    p3["<b>3. kind</b> loads the app images<br/>into the cluster"]
+    p4["<b>4. Podman</b> starts the toolbox container<br/>it contains Ansible and kubectl"]
+    p1 --> p2 --> p3 --> p4
+  end
+  subgraph ocp["OPENSHIFT: the cluster already exists"]
+    direction TB
+    o1["<b>1. DevOps</b> copies the images<br/>to the company registry"]
+    o2["<b>2. DevOps</b> edits one settings file"]
+    o3["<b>3. DevOps</b> runs ansible-playbook"]
+    o1 --> o2 --> o3
+  end
+  subgraph ans["ANSIBLE: deploy.yml, the same steps for both"]
+    direction TB
+    a1["<b>Check</b> that this is the intended cluster"]
+    a2["<b>Fill in</b> the YAML from the settings file<br/>local.yml or openshift.yml"]
+    a3["<b>Create</b> 2 namespaces and the passwords"]
+    a4["<b>Apply</b> Redis, wait until it is ready"]
+    a5["<b>Apply</b> the app, wait until it is ready"]
+    a1 --> a2 --> a3 --> a4 --> a5
+  end
+  subgraph k8s["RESULT: running in the cluster"]
+    direction LR
+    n1["redis-prod<br/>Redis, Sentinel, HAProxy, backup"]
+    n2["redis-demo<br/>Spring Boot app"]
+    n2 -->|uses| n1
+  end
+  pc ==> ans
+  ocp ==> ans
+  ans ==> k8s
+  classDef a fill:#fde8e8,stroke:#b3261e,color:#1f2933
+  class a1,a2,a3,a4,a5 a

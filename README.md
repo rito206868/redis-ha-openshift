@@ -28,6 +28,28 @@ To use only Redis, without the app, tests or Ansible, take the `redis-ocp/` fold
 
 ![Failover: Sentinels detect a failed master after 5 seconds, promote a replica, and HAProxy switches to it](docs/failover.png)
 
+## How it is deployed
+
+![Deployment: a local script or the DevOps team prepares the cluster and images, then the same Ansible playbook deploys Redis and the app](docs/deployment.png)
+
+| Tool | Its job | Used on |
+|---|---|---|
+| Podman | Builds the images; runs the local cluster's nodes and the toolbox | Local; on OpenShift only to build the app images |
+| kind | Creates a Kubernetes cluster out of Podman containers | Local only |
+| Ansible | Deploys, tests and removes Redis and the app | Both |
+| Kustomize (part of `kubectl` and `oc`) | Combines the YAML files with the settings Ansible filled in | Both |
+
+Ansible has one playbook per task:
+
+| Task | Local command | Playbook |
+|---|---|---|
+| Deploy | `up` or `deploy` | `ansible/deploy.yml` |
+| Test | `test` | `ansible/test.yml`, which runs `tests/e2e.sh` |
+| Remove | `undeploy` | `ansible/destroy.yml` |
+
+Locally you never call Ansible yourself: the script runs it inside the toolbox container, so it need not be installed.
+`down` does not use Ansible; it deletes the whole local cluster.
+
 The images are made from the Mermaid files next to them in `docs/`.
 
 ## What is in here
